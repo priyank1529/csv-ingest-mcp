@@ -1,0 +1,52 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      CSV_MCP_ALLOWED_DIRS: /data
+      CSV_MCP_DB_URL: ${CSV_MCP_DB_URL:-sqlite:////data/csv_ingest.db}
+      CSV_MCP_BROKER_URL: redis://redis:6379/0
+      CSV_MCP_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      CSV_MCP_ALLOWED_DIRS: /data
+      CSV_MCP_DB_URL: ${CSV_MCP_DB_URL:-sqlite:////data/csv_ingest.db}
+      CSV_MCP_BROKER_URL: redis://redis:6379/0
+      CSV_MCP_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./data:/data
+    command: ["celery", "-A", "csv_ingest_mcp.tasks", "worker", "-l", "info"]
+
+  watcher:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - redis
+      - worker
+    environment:
+      CSV_MCP_ALLOWED_DIRS: /data
+      CSV_MCP_BROKER_URL: redis://redis:6379/0
+      CSV_MCP_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./data:/data
+    command: ["csv-ingest-watch"]
+
+volumes:
+  redis_data:
